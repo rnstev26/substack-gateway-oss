@@ -16,6 +16,8 @@ from gateway_drafts.models.substack import (
     SubstackDraftCreated,
     SubstackDraftPayload,
     SubstackDraftSummary,
+    SubstackPostTag,
+    SubstackPostTagLink,
     SubstackPrepublish,
     SubstackScheduledRelease,
     SubstackUpdateDraftPayload,
@@ -40,7 +42,29 @@ _UPDATE_FIELD_MAP = {
     "title": "draft_title",
     "subtitle": "draft_subtitle",
     "body": "draft_body",
+    # Post settings. Keys measured from the Substack web editor's PUT /drafts/{id}
+    # (2026-12-15): SEO Options -> search_engine_*, Post URL -> slug,
+    # Social preview -> social_title, description, cover_image.
+    "cover_image": "cover_image",
+    "seo_title": "search_engine_title",
+    "seo_description": "search_engine_description",
+    "slug": "slug",
+    "social_title": "social_title",
+    "social_description": "description",
 }
+
+SETTINGS_FIELDS = (
+    "cover_image",
+    "seo_title",
+    "seo_description",
+    "slug",
+    "social_title",
+    "social_description",
+)
+
+
+def _tag_key(name: str) -> str:
+    return " ".join(name.split()).casefold()
 
 
 class DraftConflictError(RuntimeError):
@@ -143,8 +167,14 @@ class DraftsService:
         subtitle: str | None = None,
         body: str | None = None,
         audience: str = "everyone",
+        settings: dict[str, str | None] | None = None,
+        tags: list[str] | None = None,
     ) -> SubstackDraftCreated:
-        """POST /drafts — create a new draft, resolving the caller's user ID first."""
+        """POST /drafts — create a new draft, resolving the caller's user ID first.
+
+        Post settings and tags are applied after the create, the way the web
+        editor does it: a PUT for the settings, then one call per tag.
+        """
         _log.debug("Creating draft title=%r", title)
         user_id = await self._sub.get_own_id()
         payload = SubstackDraftPayload(
@@ -157,7 +187,67 @@ class DraftsService:
         r = await self._pub.post("drafts", json=payload.model_dump())
         draft = SubstackDraftCreated.model_validate(r.json())
         _log.debug("Created draft id=%d uuid=%s", draft.id, draft.uuid)
+        provided: dict[str, str | None] = {
+            k: v for k, v in (settings or {}).items() if v is not None
+        }
+        if provided:
+            await self.update_draft(draft.id, provided)
+        if tags:
+            await self.set_draft_tags(draft.id, add=tags)
         return draft
+
+    async def list_publication_tags(self) -> list[SubstackPostTag]:
+        """GET /publication/post-tag — every tag the publication has."""
+        r = await self._pub.get("publication/post-tag")
+        return [SubstackPostTag.model_validate(t) for t in r.json()]
+
+    async def get_draft_tags(self, draft_id: int) -> list[str]:
+        """GET /post/{draft_id}/tag, resolved to tag names in publication order."""
+        r = await self._pub.get(f"post/{draft_id}/tag")
+        linked = {SubstackPostTagLink.model_validate(t).post_tag_id for t in r.json()}
+        if not linked:
+            return []
+        return [t.name for t in await self.list_publication_tags() if t.id in linked]
+
+    async def set_draft_tags(
+        self,
+        draft_id: int,
+        add: list[str] | None = None,
+        remove: list[str] | None = None,
+    ) -> list[str]:
+        """Add and remove tags on a draft by name; return its tag names after.
+
+        Names match case-insensitively. A tag to add that the publication does
+        not have yet is created (POST /publication/post-tag), as the editor's
+        "Create" option does. Adding a tag already on the draft and removing
+        one it does not carry are no-ops.
+        """
+        add = [n for n in (add or []) if n.strip()]
+        remove = [n for n in (remove or []) if n.strip()]
+        clash = {_tag_key(n) for n in add} & {_tag_key(n) for n in remove}
+        if clash:
+            raise ValueError(f"Tags both added and removed: {sorted(clash)}")
+        by_key = {_tag_key(t.name): t for t in await self.list_publication_tags()}
+        r = await self._pub.get(f"post/{draft_id}/tag")
+        linked = {SubstackPostTagLink.model_validate(t).post_tag_id for t in r.json()}
+        for name in add:
+            tag = by_key.get(_tag_key(name))
+            if tag is None:
+                _log.debug("Creating publication tag %r", name)
+                created = await self._pub.post(
+                    "publication/post-tag", json={"name": " ".join(name.split())}
+                )
+                tag = SubstackPostTag.model_validate(created.json())
+                by_key[_tag_key(tag.name)] = tag
+            if tag.id not in linked:
+                await self._pub.post(f"post/{draft_id}/tag/{tag.id}")
+                linked.add(tag.id)
+        for name in remove:
+            tag = by_key.get(_tag_key(name))
+            if tag is not None and tag.id in linked:
+                await self._pub.delete(f"post/{draft_id}/tag/{tag.id}")
+                linked.discard(tag.id)
+        return [t.name for t in by_key.values() if t.id in linked]
 
     async def ai_detection(self, draft_id: int) -> SubstackAiDetection:
         """GET /drafts/{draft_id}/pangram_detection — Pangram AI-writing scan."""

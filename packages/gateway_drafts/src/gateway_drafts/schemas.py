@@ -51,17 +51,63 @@ class DraftsListResponse(BaseModel):
 DraftAudience = Literal["everyone", "only_free", "only_paid", "founding"]
 
 
-class CreateDraftRequest(BaseModel):
+_SETTINGS_DOCS = {
+    "cover_image": "Cover image URL, e.g. the `url` returned by upload_image.",
+    "seo_title": "SEO title (search results). Substack recommends under 60 characters.",
+    "seo_description": "SEO description (search results). Substack recommends 50-160 characters.",
+    "slug": "Post URL slug, the part after /p/.",
+    "social_title": "Social preview title (link cards).",
+    "social_description": "Social preview description (link cards).",
+}
+
+
+class PostSettings(BaseModel):
+    """Optional post settings shared by create and update."""
+
+    cover_image: str | None = Field(
+        default=None, description=_SETTINGS_DOCS["cover_image"]
+    )
+    seo_title: str | None = Field(default=None, description=_SETTINGS_DOCS["seo_title"])
+    seo_description: str | None = Field(
+        default=None, description=_SETTINGS_DOCS["seo_description"]
+    )
+    slug: str | None = Field(default=None, description=_SETTINGS_DOCS["slug"])
+    social_title: str | None = Field(
+        default=None, description=_SETTINGS_DOCS["social_title"]
+    )
+    social_description: str | None = Field(
+        default=None, description=_SETTINGS_DOCS["social_description"]
+    )
+
+    def provided_settings(self) -> dict[str, str | None]:
+        return {
+            name: getattr(self, name)
+            for name in self.model_fields_set
+            if name in _SETTINGS_DOCS
+        }
+
+
+class CreateDraftRequest(PostSettings):
     title: str | None = None
     subtitle: str | None = None
     body: str | None = None
     audience: DraftAudience = "everyone"
+    tags: list[str] | None = Field(
+        default=None,
+        description="Tag names to put on the draft; missing ones are created.",
+    )
 
 
-class UpdateDraftRequest(BaseModel):
+class UpdateDraftRequest(PostSettings):
     title: str | None = None
     subtitle: str | None = None
     body: str | None = None
+    add_tags: list[str] | None = Field(
+        default=None, description="Tag names to add; missing ones are created."
+    )
+    remove_tags: list[str] | None = Field(
+        default=None, description="Tag names to remove."
+    )
     expected_updated_at: str | None = Field(
         default=None,
         description=(
@@ -71,12 +117,14 @@ class UpdateDraftRequest(BaseModel):
     )
 
     def provided_updates(self) -> dict[str, str | None]:
-        """The subset of {title, subtitle, body} the caller actually set."""
-        return {
+        """The text fields and post settings the caller actually set."""
+        updates = {
             name: getattr(self, name)
             for name in self.model_fields_set
             if name in ("title", "subtitle", "body")
         }
+        updates.update(self.provided_settings())
+        return updates
 
 
 class CreateDraftResponse(BaseModel):
@@ -103,10 +151,28 @@ class DraftResponse(BaseModel):
     is_published: bool | None = None
     post_date: str | None = None
     scheduled_releases: list[ScheduledReleaseState] = Field(default_factory=list)
+    cover_image: str | None = None
+    seo_title: str | None = None
+    seo_description: str | None = None
+    slug: str | None = None
+    social_title: str | None = None
+    social_description: str | None = None
+    tags: list[str] | None = Field(
+        default=None, description="Tag names; null when they were not read."
+    )
 
     @classmethod
-    def from_substack(cls, draft: SubstackDraft) -> DraftResponse:
+    def from_substack(
+        cls, draft: SubstackDraft, tags: list[str] | None = None
+    ) -> DraftResponse:
         return cls(
+            cover_image=draft.cover_image,
+            seo_title=draft.search_engine_title,
+            seo_description=draft.search_engine_description,
+            slug=draft.slug,
+            social_title=draft.social_title,
+            social_description=draft.description,
+            tags=tags,
             title=draft.draft_title,
             subtitle=draft.draft_subtitle,
             body=draft_body_to_markdown(draft.draft_body) if draft.draft_body else None,

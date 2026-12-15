@@ -48,12 +48,41 @@ class SubstackDraft(BaseModel):
     is_published: bool | None = None
     post_date: str | None = None
     postSchedules: list[SubstackPostSchedule] = Field(default_factory=list)
+    cover_image: str | None = None
+    search_engine_title: str | None = None
+    search_engine_description: str | None = None
+    slug: str | None = None
+    social_title: str | None = None
+    description: str | None = None
 
 
 class SubstackUpdateDraftPayload(BaseModel):
+    """PUT /drafts/{id} body. Key names captured from the web editor's own saves."""
+
     draft_title: str | None = None
     draft_subtitle: str | None = None
     draft_body: str | None = None
+    cover_image: str | None = None
+    search_engine_title: str | None = None
+    search_engine_description: str | None = None
+    slug: str | None = None
+    social_title: str | None = None
+    description: str | None = None
+
+
+class SubstackPostTag(BaseModel):
+    """A publication tag, from GET/POST /publication/post-tag."""
+
+    id: str
+    name: str
+    slug: str | None = None
+    hidden: bool | None = None
+
+
+class SubstackPostTagLink(BaseModel):
+    """A tag attached to a post, from GET /post/{id}/tag."""
+
+    post_tag_id: str
 
 
 class SubstackScheduledRelease(BaseModel):

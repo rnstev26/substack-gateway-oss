@@ -12,6 +12,7 @@ Feature: MCP draft tools
   Scenario: get_draft returns draft data
     Given a valid MCP token and publication URL "https://example.substack.com"
     And the Substack get-draft endpoint returns the sample response for draft 189535264
+    And draft 189535264 has no tags
     When I call the MCP tool get_draft with draft_id 189535264
     Then the MCP result field "title" is not null
 

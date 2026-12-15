@@ -21,6 +21,18 @@ def _draft_url(context, draft_id: int | None = None) -> str:
     return f"{base}/{draft_id}" if draft_id is not None else base
 
 
+def _no_tags(context, draft_id: int) -> None:
+    """get_draft and update_draft also read the draft's tags; this draft has none."""
+    context.respx_mock.get(f"{pub_url(context)}/api/v1/post/{draft_id}/tag").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+
+
+@given(parsers.parse("draft {draft_id:d} has no tags"))
+def step_draft_has_no_tags(context, draft_id):
+    _no_tags(context, draft_id)
+
+
 def _list_drafts_url(context) -> str:
     pub = pub_url(context)
     if not pub:
@@ -94,6 +106,7 @@ def step_get_draft_returns_status(context, status, draft_id):
     )
 )
 def step_update_draft_returns_sample(context, draft_id):
+    _no_tags(context, draft_id)
     context.respx_mock.put(_draft_url(context, draft_id)).mock(
         return_value=httpx.Response(200, json=load_sample("api/v1/draft/get-response"))
     )

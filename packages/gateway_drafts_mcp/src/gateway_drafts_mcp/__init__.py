@@ -43,6 +43,11 @@ _DIALECT_CHEAT_SHEET = (
     "https://github.com/jakub-k-slys/substack-gateway-oss/blob/main/"
     "docs/drafts-markdown.md."
 )
+_SETTINGS_HINT = (
+    "Optional post settings: `cover_image` (a URL, e.g. from upload_image), "
+    "`seo_title`, `seo_description`, `slug` (the part after /p/), "
+    "`social_title` and `social_description` (the link-card preview)."
+)
 _CONCURRENCY_HINT = (
     "Pass the `updated_at` from get_draft (or the previous update) as "
     "`expected_updated_at` to refuse the update if the draft was edited since "
@@ -79,7 +84,8 @@ def _register(mcp: FastMCP) -> None:
     mcp.tool(
         description=(
             "Fetch a Substack post draft by ID. The body is returned as Markdown in the draft dialect, "
-            "together with `updated_at`. "
+            "together with `updated_at`, the post settings (cover_image, seo_title, "
+            "seo_description, slug, social_title, social_description) and the tag names. "
             + _DIALECT_CHEAT_SHEET
             + " Pass `updated_at` back as `expected_updated_at` on update_draft to detect concurrent edits. "
             + _TOKEN_SENTENCE
@@ -98,6 +104,8 @@ def _register(mcp: FastMCP) -> None:
         description=(
             "Create a new Substack post draft with optional title, subtitle, and body. "
             "The body accepts Markdown in the draft dialect. "
+            + _SETTINGS_HINT
+            + " `tags` puts tags on the draft by name; a tag the publication lacks is created. "
             + _DIALECT_CHEAT_SHEET
             + " "
             + _TOKEN_SENTENCE
@@ -128,6 +136,9 @@ def _register(mcp: FastMCP) -> None:
         description=(
             "Update specific fields of a Substack post draft. Only provided fields are changed; "
             "omitted fields remain unchanged. The body accepts Markdown in the draft dialect. "
+            + _SETTINGS_HINT
+            + " `add_tags` / `remove_tags` change tags by name; a tag to add that the "
+            "publication lacks is created. The response carries the draft's tags. "
             + _DIALECT_CHEAT_SHEET
             + " "
             + _CONCURRENCY_HINT
