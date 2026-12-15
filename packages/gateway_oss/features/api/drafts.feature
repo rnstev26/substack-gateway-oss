@@ -131,6 +131,7 @@ Feature: Draft endpoints
   Scenario: Successfully fetch a draft
     Given a valid gateway token "test-token" and publication URL "https://example.substack.com"
     And the Substack get-draft endpoint returns the sample response for draft 189535264
+    And draft 189535264 has no tags
     When I send GET /api/v1/drafts/189535264
     Then the response status code is 200
     And the response field "title" is "test1"

@@ -56,7 +56,8 @@ async def get_draft(
 ) -> DraftResponse:
     """Fetch a post draft from Substack by ID."""
     draft = await service.get_draft(draft_id)
-    return DraftResponse.from_substack(draft)
+    tags = await service.get_draft_tags(draft_id)
+    return DraftResponse.from_substack(draft, tags=tags)
 
 
 @router.put(
@@ -76,16 +77,26 @@ async def update_draft(
     Markdown is rejected with 400.
     """
     try:
-        draft = await service.update_draft(
-            draft_id,
-            body.provided_updates(),
-            expected_updated_at=body.expected_updated_at,
-        )
+        updates = body.provided_updates()
+        if updates or body.expected_updated_at is not None:
+            draft = await service.update_draft(
+                draft_id,
+                updates,
+                expected_updated_at=body.expected_updated_at,
+            )
+        else:
+            draft = await service.get_draft(draft_id)
+        if body.add_tags or body.remove_tags:
+            tags = await service.set_draft_tags(
+                draft_id, add=body.add_tags, remove=body.remove_tags
+            )
+        else:
+            tags = await service.get_draft_tags(draft_id)
     except DraftConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except DraftMarkdownError as exc:
+    except (DraftMarkdownError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return DraftResponse.from_substack(draft)
+    return DraftResponse.from_substack(draft, tags=tags)
 
 
 @router.delete(
@@ -118,8 +129,10 @@ async def create_draft(
             subtitle=body.subtitle,
             body=body.body,
             audience=body.audience,
+            settings=body.provided_settings(),
+            tags=body.tags,
         )
-    except DraftMarkdownError as exc:
+    except (DraftMarkdownError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return CreateDraftResponse.from_substack(draft)
 

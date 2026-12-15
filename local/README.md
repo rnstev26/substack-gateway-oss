@@ -44,3 +44,19 @@ MCP client config (stdio): `command` = absolute path of the launcher.
 
 The probe creates one marked draft, reads it, finds it, schedules it 30 days
 out, unschedules it and deletes it. It publishes nothing.
+
+## Post settings and tags
+
+`create_draft` and `update_draft` take `cover_image` (a URL from `upload_image`),
+`seo_title`, `seo_description`, `slug`, `social_title` and `social_description`;
+`create_draft` takes `tags`, `update_draft` takes `add_tags` / `remove_tags`
+(names; a missing tag is created on the publication). `get_draft` returns all of
+them. The Substack keys were captured from the web editor's own requests on
+2026-12-15, not guessed. Prove them live:
+
+```bash
+.venv/bin/python local/g6a_probe.py --settings-only
+```
+
+It sets every field and two existing tags on a marked draft, reads them back,
+changes them all, reads again and deletes the draft. It creates no tag.
